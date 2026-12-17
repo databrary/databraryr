@@ -15,7 +15,8 @@ YAML_RULES = config.YamlLintConfig(
 ACTION_REFERENCE = re.compile(r"[^/\s]+/[^@\s]+@[0-9a-f]{40}")
 DOCKER_REFERENCE = re.compile(r"docker://[^@\s]+@sha256:[0-9a-f]{64}")
 SECRET_REFERENCE = re.compile(
-    r"\bsecrets\s*(?:\.|\[)|\bgithub\s*(?:\.\s*token|\[\s*['\"]token['\"])",
+    r"\bsecrets\b|\bgithub\s*(?:\.\s*token\b|\[\s*['\"]token['\"])"
+    r"|\bgithub\b(?!\s*[.\[])",
     re.IGNORECASE,
 )
 
@@ -39,7 +40,10 @@ def check_uses(reference, location):
         return [f"{location}: uses must be a string"]
     if reference.startswith("./"):
         return []
-    if reference.lower().startswith("tj-actions/changed-files@"):
+    action = reference.partition("@")[0].lower()
+    if action == "tj-actions/changed-files" or action.startswith(
+        "tj-actions/changed-files/"
+    ):
         return [f"{location}: tj-actions/changed-files is not permitted"]
     pattern = (
         DOCKER_REFERENCE if reference.startswith("docker://") else ACTION_REFERENCE
@@ -62,13 +66,14 @@ def check_steps(steps, location):
         elif "uses" in step:
             errors.extend(check_uses(step["uses"], f"{location}: step {index}"))
             options = step.get("with", {})
-            if str(step["uses"]).startswith("actions/checkout@") and options.get(
+            action = str(step["uses"]).partition("@")[0].lower()
+            if action == "actions/checkout" and options.get(
                 "persist-credentials"
             ) not in (False, "false"):
                 errors.append(f"{location}: checkout credentials must not persist")
-            if str(step["uses"]).startswith(
-                "docker/build-push-action@"
-            ) and contains_secret(options.get("build-args", "")):
+            if action == "docker/build-push-action" and contains_secret(
+                options.get("build-args", "")
+            ):
                 errors.append(f"{location}: pass build credentials as BuildKit secrets")
     return errors
 

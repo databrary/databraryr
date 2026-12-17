@@ -51,6 +51,68 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_commit_pins_and_step_credentials_are_allowed(self):
         self.assertEqual(policy.check_workflow(self.workflow(), "fixture"), [])
 
+    def test_action_identity_is_case_insensitive(self):
+        for action in ("Actions/Checkout", "ACTIONS/CHECKOUT"):
+            with self.subTest(action=action):
+                document = self.workflow()
+                checkout = document["jobs"]["check"]["steps"][0]
+                checkout["uses"] = action + "@" + "a" * 40
+                checkout["with"] = {}
+                self.assertTrue(policy.check_workflow(document, "fixture"))
+                checkout["with"] = {"persist-credentials": "false"}
+                self.assertEqual(policy.check_workflow(document, "fixture"), [])
+
+        document = self.workflow()
+        document["jobs"]["check"]["steps"].append(
+            {
+                "uses": "Docker/Build-Push-Action@" + "a" * 40,
+                "with": {"build-args": "TOKEN=${{ toJSON(secrets) }}"},
+            }
+        )
+        self.assertTrue(policy.check_workflow(document, "fixture"))
+
+    def test_banned_action_cannot_use_case_changes_or_subpaths(self):
+        for action in (
+            "TJ-ACTIONS/Changed-Files",
+            "tj-actions/changed-files/subpath",
+            "TJ-Actions/Changed-Files/nested/action",
+        ):
+            with self.subTest(action=action):
+                errors = policy.check_uses(action + "@" + "a" * 40, "fixture")
+                self.assertTrue(errors)
+                self.assertIn("not permitted", errors[0])
+
+    def test_whole_secret_and_github_contexts_cannot_be_broad_environments(self):
+        for value in (
+            "${{ toJSON(secrets) }}",
+            "${{ toJSON(SeCrEtS) }}",
+            "${{ toJSON(github) }}",
+            "${{ toJSON( GITHUB ) }}",
+            "${{ github }}",
+        ):
+            for location in ("workflow", "job"):
+                with self.subTest(value=value, location=location):
+                    document = self.workflow()
+                    target = (
+                        document
+                        if location == "workflow"
+                        else document["jobs"]["check"]
+                    )
+                    target["env"] = {"ALL": value}
+                    self.assertTrue(policy.check_workflow(document, "fixture"))
+
+    def test_non_secret_github_properties_remain_allowed_in_broad_environments(self):
+        for value in (
+            "${{ github.sha }}",
+            "${{ github . actor }}",
+            "${{ toJSON(github.event) }}",
+            "${{ github['repository'] }}",
+        ):
+            with self.subTest(value=value):
+                document = self.workflow()
+                document["env"] = {"METADATA": value}
+                self.assertEqual(policy.check_workflow(document, "fixture"), [])
+
     def test_checkout_must_explicitly_disable_persisted_credentials(self):
         for options in ({}, {"persist-credentials": "true"}):
             document = self.workflow()

@@ -119,7 +119,7 @@ class SecretRangeTests(unittest.TestCase):
             "Path(os.environ['MOCK_SCANNER_ARGUMENTS']).write_text("
             "json.dumps(sys.argv[1:]))\n"
             "Path(sys.argv[sys.argv.index('--report-path') + 1]).write_text('[]')\n"
-            "print('private-scanner-output-marker')\n"
+            "print(os.environ.get('MOCK_SCANNER_OUTPUT', 'private-scanner-output-marker'))\n"
             "sys.exit(int(os.environ['MOCK_SCANNER_EXIT']))\n"
         )
         scanner.chmod(0o700)
@@ -204,15 +204,46 @@ class SecretRangeTests(unittest.TestCase):
     def test_fallback_does_not_hide_findings_or_scanner_failures(self):
         for status in (1, 2):
             with self.subTest(status=status):
-                result = self.scan("d" * 40, MOCK_SCANNER_EXIT=str(status))
+                result = self.scan(
+                    "d" * 40,
+                    MOCK_SCANNER_EXIT=str(status),
+                    MOCK_SCANNER_OUTPUT="invalid scanner configuration",
+                )
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assert_range("--all")
                 self.assertNotIn("PASS:", result.stdout)
+                if status == 2:
+                    self.assertIn("Gitleaks diagnostic:", result.stderr)
+                    self.assertIn("invalid scanner configuration", result.stderr)
+                else:
+                    self.assertNotIn("invalid scanner configuration", result.stderr)
+
+    def test_scanner_error_diagnostics_cannot_issue_workflow_commands(self):
+        result = self.scan(
+            self.base,
+            MOCK_SCANNER_EXIT="2",
+            MOCK_SCANNER_OUTPUT="invalid config\n::error::not-a-command\r\x1b[31mcontrol",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("\x1b", result.stderr)
+        self.assertFalse(
+            any(line.startswith("::") for line in result.stderr.splitlines())
+        )
+        self.assertIn('Gitleaks diagnostic: "::error::not-a-command"', result.stderr)
 
     def test_a_missing_installed_scanner_fails_instead_of_passing(self):
         result = self.scan(self.base, GITLEAKS_BINARY="")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.arguments.exists())
+
+    @unittest.skipUnless(os.environ.get("GITLEAKS_BINARY"), "Requires real Gitleaks")
+    def test_real_scanner_config_errors_include_diagnostics_and_still_fail(self):
+        (self.toolkit / "gitleaks.toml").write_text("invalid = [\n")
+        result = self.scan(self.base, GITLEAKS_BINARY=os.environ["GITLEAKS_BINARY"])
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Gitleaks diagnostic:", result.stderr)
+        self.assertIn("config", result.stderr.lower())
+        self.assertNotIn("PASS:", result.stdout)
 
     @unittest.skipUnless(os.environ.get("GITLEAKS_BINARY"), "Requires real Gitleaks")
     def test_real_fallback_detects_a_secret_removed_from_the_latest_tree(self):

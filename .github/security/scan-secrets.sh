@@ -55,5 +55,16 @@ elif [[ "$status" == 1 ]]; then
   printf 'Redacted report (not uploaded automatically): %s\n' "$report" >&2
 else
   printf 'ERROR: secret scanner did not complete (exit %s); this is not a passing scan.\n' "$status" >&2
+  # Gitleaks runs with --redact=100 and --log-level=error. Escape its diagnostics
+  # so paths/control characters cannot become GitHub workflow commands.
+  python3 - "$output" <<'PY' >&2
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8", errors="replace") as source:
+    diagnostics = source.read(16384)
+for line in diagnostics.splitlines():
+    print("Gitleaks diagnostic: " + json.dumps(line))
+PY
 fi
 exit "$status"
