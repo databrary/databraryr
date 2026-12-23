@@ -1,0 +1,67 @@
+name: CI Security
+
+on:
+  pull_request:
+  push:
+    branches: [master, main, staging, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflow-policy:
+    name: Workflow supply-chain policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Validate workflow policy and security helpers
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python -m pip install --disable-pip-version-check -r .github/security/requirements.txt
+          python -B .github/security/check_workflows.py
+          python -B -m unittest discover -s .github/security -p 'test_*.py' -v
+          for script in .github/security/*.sh; do
+            bash -n "$script"
+            shellcheck "$script"
+          done
+      - name: Lint workflow syntax and inline shell scripts
+        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        with:
+          version: '1.7.12'
+          shellcheck: 'true'
+          fail-on-error: 'true'
+          json: 'false'
+
+  secret-scan:
+    name: Gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test scanner failure handling and report redaction
+        env:
+          GITLEAKS_BINARY: ${{ github.workspace }}/.github/security/run-gitleaks.sh
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -B -m unittest discover -s .github/security -p 'test_secret_scan.py' -v
+      - name: Scan Git history
+        env:
+          GITLEAKS_BINARY: ${{ github.workspace }}/.github/security/run-gitleaks.sh
+          SCAN_FULL_HISTORY: ${{ github.event_name == 'workflow_dispatch' }}
+          SCAN_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          SCAN_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/security/scan-secrets.sh
