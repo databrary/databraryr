@@ -2,10 +2,9 @@
 useDefault = true
 
 # Staging test credentials were committed in tests/testthat/helper-auth.R in
-# 7ac22e0 and removed later; the commit stays in the public history. They must be
-# rotated before this exemption is merged (see README.md, "Known history finding").
-# Only this file in this commit is exempt: a finding in any other commit or file
-# still fails the scan.
+# 7ac22e0 and removed later; the commit stays in the public history. They have
+# since been rotated. Only this file in this commit is exempt: a finding in any
+# other commit or file still fails the scan.
 [[allowlists]]
 description = "Historical staging credentials in helper-auth.R (commit 7ac22e0)"
 condition = "AND"

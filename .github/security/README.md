@@ -39,7 +39,7 @@ remain in the public history. `gitleaks.toml` exempts that one file in that one
 commit, so full-history scans can pass. A secret in any other commit or file
 still fails the scan.
 
-The credentials must be rotated before this exemption is merged.
+The credentials have since been rotated.
 
 ## Credentials
 
