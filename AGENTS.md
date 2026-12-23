@@ -77,7 +77,9 @@ covr::package_coverage()    # coverage (matches test-coverage.yaml)
 pkgdown::build_site()       # build docs site (matches pkgdown.yaml)
 ```
 
-CI workflows in `.github/workflows/`: `R-CMD-check.yaml` (build/check), `lint.yaml` (lintr), `test-coverage.yaml` (covr), `pkgdown.yaml` (docs site). Many tests touch the live API and `skip` without valid credentials/network — keep that guarding intact.
+CI workflows in `.github/workflows/`: `R-CMD-check.yaml` (build/check), `lint.yaml` (lintr), `test-coverage.yaml` (covr), `pkgdown.yaml` (docs site), `security.yml` (workflow supply-chain policy check and Gitleaks secret scan; tooling and README in `.github/security/`, kept identical to the copy in `databrarypy`). Many tests touch the live API and `skip` without valid credentials/network — keep that guarding intact.
+
+Branches flow `development` → `staging` → `master`. Open PRs against `development`; Dependabot does too. There is no release workflow.
 
 ## Key References
 
